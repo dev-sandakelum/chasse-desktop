@@ -1,5 +1,8 @@
 name: Maven Package (Linux + macOS)
 
+permissions:
+  contents: write
+
 # Windows is NOT built here — Release.yml already builds and uploads the
 # Windows zip on release:published. Both workflows fire for one release, so
 # a Windows job here used to produce a SECOND, differently-named zip.
@@ -7,7 +10,7 @@ name: Maven Package (Linux + macOS)
 # Triggered when a GitHub Release is published (including pre-releases).
 on:
   release:
-    types: [created]
+    types: [published]
 
 jobs:
   # ── Linux ──────────────────────────────────────────────────────────────────
@@ -29,6 +32,9 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+
       - name: Build & package
         run: |
           chmod +x scripts/package-linux.sh
@@ -37,7 +43,7 @@ jobs:
       - name: Rename artifact
         run: |
           DEB=$(ls target/installer/*.deb | head -1)
-          mv "$DEB" "target/installer/ChasseStudio-${{ github.ref_name }}-linux.deb"
+          mv "$DEB" "target/installer/ChasseStudio-${GITHUB_REF_NAME}-linux.deb"
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
@@ -71,7 +77,7 @@ jobs:
       - name: Rename artifact
         run: |
           DMG=$(ls target/installer/*.dmg | head -1)
-          mv "$DMG" "target/installer/ChasseStudio-${{ github.ref_name }}-macos-arm64.dmg"
+          mv "$DMG" "target/installer/ChasseStudio-${GITHUB_REF_NAME}-macos-arm64.dmg"
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
@@ -81,7 +87,7 @@ jobs:
   # ── macOS (Intel) ──────────────────────────────────────────────────────────
   build-macos-intel:
     name: macOS Intel (dmg)
-    runs-on: macos-13
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,7 +111,7 @@ jobs:
       - name: Rename artifact
         run: |
           DMG=$(ls target/installer/*.dmg | head -1)
-          mv "$DMG" "target/installer/ChasseStudio-${{ github.ref_name }}-macos-x64.dmg"
+          mv "$DMG" "target/installer/ChasseStudio-${GITHUB_REF_NAME}-macos-x64.dmg"
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2

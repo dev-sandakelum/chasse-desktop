@@ -13,6 +13,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -30,17 +35,18 @@ jobs:
       - name: Zip app-image
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($ver -ne ([xml](Get-Content pom.xml -Raw)).project.version) {
+            throw "Release tag does not match pom.xml"
+          }
           $zip = "target\installer\ChasseStudio-$ver-windows.zip"
-          Compress-Archive -Path target\installer\ChasseStudio -DestinationPath $zip -Force
+          [IO.Compression.ZipFile]::CreateFromDirectory(
+            (Resolve-Path target\installer\ChasseStudio).Path, (Join-Path $PWD $zip),
+            [IO.Compression.CompressionLevel]::Optimal, $true)
           echo "ZIP=$zip" >> $env:GITHUB_ENV
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.ZIP }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: studio/package-lock.json
+          fail_on_unmatched_files: true
