@@ -119,6 +119,7 @@ class FsParallelTest {
         int threads = 12;
         CountDownLatch done = new CountDownLatch(threads);
         AtomicInteger failures = new AtomicInteger();
+        var errors = new java.util.concurrent.ConcurrentLinkedQueue<Exception>();
         for (int t = 0; t < threads; t++) {
             final int id = t;
             new Thread(() -> {
@@ -137,6 +138,7 @@ class FsParallelTest {
                         }
                     }
                 } catch (Exception e) {
+                    errors.add(e);
                     failures.incrementAndGet();
                 } finally {
                     done.countDown();
@@ -144,6 +146,7 @@ class FsParallelTest {
             }, "mix-test-" + t).start();
         }
         assertTrue(done.await(60, TimeUnit.SECONDS), "mixed workers did not finish");
+        if (!errors.isEmpty()) throw errors.peek();
         assertEquals(0, failures.get());
     }
 

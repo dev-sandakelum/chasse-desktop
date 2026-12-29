@@ -3,7 +3,7 @@ package com.chasse.desktop;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -16,9 +16,9 @@ import java.util.Properties;
  *
  * <p>Layering (later wins):</p>
  * <ol>
- *   <li>Bundled {@code /app.properties} from the classpath</li>
+ *   <li>Built-in desktop defaults</li>
  *   <li>User file {@code ~/.chasse-studio/app.properties}</li>
- *   <li>CLI arguments ({@code --app-url=...}, {@code --port=...}, {@code --headless}, {@code --room=...}, {@code --cef-arg=...}, {@code --devtools=...})</li>
+ *   <li>CLI arguments ({@code --port=...}, {@code --headless}, {@code --room=...}, {@code --cef-arg=...}, {@code --devtools=...})</li>
  * </ol>
  */
 public final class AppConfig {
@@ -46,15 +46,7 @@ public final class AppConfig {
     public static AppConfig load(String[] args) {
         AppConfig config = new AppConfig();
         Properties props = new Properties();
-        // 1. bundled defaults
-        try (InputStream in = AppConfig.class.getResourceAsStream("/app.properties")) {
-            if (in != null) {
-                props.load(in);
-            }
-        } catch (IOException e) {
-            System.err.println("Warning: could not read bundled app.properties: " + e.getMessage());
-        }
-        // 2. user overrides
+        // Local overrides
         if (Files.isRegularFile(USER_FILE)) {
             try (InputStream in = Files.newInputStream(USER_FILE)) {
                 props.load(in);
@@ -62,7 +54,6 @@ public final class AppConfig {
                 System.err.println("Warning: could not read " + USER_FILE + ": " + e.getMessage());
             }
         }
-        config.appUrl = props.getProperty("app.url", "").trim();
         config.preferredPrefix = props.getProperty("network.preferred-prefix", DEFAULT_PREFERRED_PREFIX).trim();
         if (config.preferredPrefix.isEmpty()) {
             config.preferredPrefix = DEFAULT_PREFERRED_PREFIX;
@@ -70,7 +61,7 @@ public final class AppConfig {
         config.remotePageTitle = props.getProperty("remote.page-title", "Chassé Studio — Remote");
         config.port = parsePort(props.getProperty("server.port", String.valueOf(DEFAULT_PORT)));
 
-        // 3. CLI overrides (--key=value or --key value)
+        // CLI overrides (--key=value or --key value)
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             String key = arg;
@@ -92,7 +83,6 @@ public final class AppConfig {
                 continue;
             }
             switch (key) {
-                case "--app-url" -> config.appUrl = value.trim();
                 case "--port" -> config.port = parsePort(value);
                 case "--room" -> config.room = value;
                 case "--cef-arg" -> {
@@ -107,9 +97,6 @@ public final class AppConfig {
             }
         }
 
-        if (!config.appUrl.isEmpty() && !isHttpUrl(config.appUrl)) {
-            throw new IllegalArgumentException("app.url must be a full http(s) URL, got: " + config.appUrl);
-        }
         return config;
     }
 
@@ -126,17 +113,8 @@ public final class AppConfig {
         return port;
     }
 
-    private static boolean isHttpUrl(String url) {
-        try {
-            URI uri = URI.create(url);
-            String scheme = uri.getScheme();
-            return ("http".equals(scheme) || "https".equals(scheme)) && uri.getHost() != null;
-        } catch (Exception e) {
-            return false;
-        }
-    }
+    void bindStudio(StudioServer server) { appUrl = server.url(); }
 
-    /** Hosted web app URL; may be blank (first-run prompt). */
     public String appUrl() {
         return appUrl;
     }
@@ -199,11 +177,6 @@ public final class AppConfig {
         saveUserProperty("ui.theme", theme);
     }
 
-    /** Persists {@code app.url} into the user config file (creating directories as needed). */
-    public void saveUserAppUrl(String url) {
-        this.appUrl = url.trim();
-        saveUserProperty("app.url", this.appUrl);
-    }
 
     /**
      * Folder the native Save-as dialog opens at next time (updated after

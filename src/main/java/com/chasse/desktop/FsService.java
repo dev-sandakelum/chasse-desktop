@@ -272,7 +272,7 @@ public final class FsService {
             }
             JsonElement removed = source.get("removedFolders");
             if (removed != null && removed.isJsonArray()) {
-                for (JsonElement item : removed.getAsJsonArray()) if (item.isJsonPrimitive()) removedFolders.add(item.getAsString());
+                for (JsonElement item : removed.getAsJsonArray()) if (item.isJsonPrimitive()) removedFolders.add(folderKey(Path.of(item.getAsString())));
             }
         } catch (Exception e) {
             System.err.println("[fs] could not read " + catalogFile + ": " + e.getMessage());
@@ -463,6 +463,15 @@ public final class FsService {
         return r;
     }
 
+    // Use the same real path as the scanner, including expanded Windows 8.3 names.
+    private static String folderKey(Path dir) {
+        try {
+            return dir.toRealPath().toString();
+        } catch (IOException missing) {
+            return dir.toAbsolutePath().normalize().toString();
+        }
+    }
+
     /** The deck's folder — must exist and contain deck.json. */
     private Path requireDeckDir(String deck) throws FsException {
         if (deck == null || !DECK_ID.matcher(deck).matches()) {
@@ -475,7 +484,7 @@ public final class FsService {
         if (dir == null) {
             Path r = requireRootValid();
             dir = r.resolve(deck);
-            String canonical = dir.toAbsolutePath().normalize().toString();
+            String canonical = folderKey(dir);
             synchronized (lock) {
                 if (removedFolders.contains(canonical)) {
                     throw new FsException(CODE_NOT_FOUND, "Deck was removed from the library: " + deck);
@@ -969,6 +978,11 @@ public final class FsService {
         }
     }
 
+    // A snapshot and its replacement are one operation. Concurrent saves in
+    // the same deck must not race each other or prune an in-flight snapshot.
+    private final Object[] saveLocks = java.util.stream.IntStream.range(0, 64)
+            .mapToObj(i -> new Object()).toArray();
+
     public JsonObject writeText(String deck, String path, String text) throws FsException {
         if (text == null) {
             throw bad("text is required");
@@ -984,8 +998,10 @@ public final class FsService {
             throw bad("refusing to write through a symbolic link: " + path);
         }
         try {
-            backupBeforeWrite(dir, file, path);
-            atomicWriteBytes(file, bytes);
+            synchronized (saveLocks[Math.floorMod(dir.hashCode(), saveLocks.length)]) {
+                backupBeforeWrite(dir, file, path);
+                atomicWriteBytes(file, bytes);
+            }
         } catch (FsException e) {
             throw e;
         } catch (IOException e) {
@@ -1240,7 +1256,7 @@ public final class FsService {
                 folder = r.resolve(deck);
             }
             catalog.remove(deck);
-            removedFolders.add(folder.toAbsolutePath().normalize().toString());
+            removedFolders.add(folderKey(folder));
         }
         saveCatalog();
         invalidateCache();
@@ -1270,7 +1286,7 @@ public final class FsService {
                 return duplicate;
             }
             catalog.put(id, folder);
-            removedFolders.remove(folder.toAbsolutePath().normalize().toString());
+            removedFolders.remove(folderKey(folder));
         }
         saveCatalog();
         invalidateCache();

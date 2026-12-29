@@ -108,7 +108,7 @@ final class TitleBar extends JPanel {
     private static final String TRANSLUCENT = "chasse.popup.translucent";
 
     /** what the menus do — the window logic stays in Main */
-    record Actions(Runnable changeAppUrl, Runnable reload, Runnable exit,
+    record Actions(Runnable reload, Runnable exit,
                    Runnable toggleFullscreen, Runnable about, Runnable toggleMaximize) {}
 
     private volatile BarTheme theme;
@@ -248,7 +248,6 @@ final class TitleBar extends JPanel {
         Font menuFont = Dialogs.ui(Font.PLAIN, 13);
 
         JMenu file = menu("File", menuFont);
-        file.add(item("Change app URL…", menuFont, a.changeAppUrl()));
         file.add(item("Reload", menuFont, a.reload()));
         file.getPopupMenu().add(separator());
         file.add(item("Exit", menuFont, a.exit()));

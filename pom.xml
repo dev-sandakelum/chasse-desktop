@@ -6,13 +6,14 @@
 
   <groupId>com.chasse</groupId>
   <artifactId>chasse-studio-desktop</artifactId>
-  <version>1.8.0</version>
+  <version>1.9.0</version>
   <packaging>jar</packaging>
 
   <name>Chasse Studio Desktop</name>
   <description>Chasse Studio desktop app with embedded LAN sync server for the phone remote</description>
 
   <properties>
+    <desktop.build.dir>${project.basedir}/target</desktop.build.dir>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
     <!-- Version of the jcefmaven bootstrap jar; the per-platform natives artifacts
@@ -65,7 +66,29 @@
   </dependencies>
 
   <build>
+    <directory>${desktop.build.dir}</directory>
+    <resources>
+      <resource><directory>src/main/resources</directory><excludes><exclude>app.properties</exclude></excludes></resource>
+      <resource><directory>studio/dist</directory><targetPath>studio</targetPath></resource>
+    </resources>
     <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>bundle-local-editor</id>
+            <phase>generate-resources</phase>
+            <goals><goal>exec</goal></goals>
+            <configuration>
+              <workingDirectory>${project.basedir}/studio</workingDirectory>
+              <executable>node</executable>
+              <arguments><argument>scripts/package.mjs</argument></arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
@@ -85,6 +108,7 @@
                target/package is a complete classpath (java -cp "target/package/*")
                and a single jpackage input dir. -->
           <outputDirectory>${project.build.directory}/package</outputDirectory>
+          <excludes><exclude>app.properties</exclude></excludes>
           <archive>
             <manifest>
               <mainClass>com.chasse.desktop.Main</mainClass>

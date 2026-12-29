@@ -41,7 +41,7 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -219,8 +219,8 @@ public final class Main {
         AtomicBoolean           shutdownStarted = new AtomicBoolean(false);
         try {
             // ── Parallel startup ────────────────────────────────────────────
-            // JCEF initialisation is the slow step (a ~100 MB Chromium
-            // download on first run). Everything that does NOT touch AWT/Swing
+            // JCEF initialisation is the slow step (extracts Chromium
+            // from the bundled JAR on first run). Everything that does NOT touch AWT/Swing
             // — the sync rooms, the LAN scan inside ServerManager, the FsService
             // config/catalog load and its root health check — runs concurrently
             // on the startup pool instead of serially on the main thread.
@@ -241,6 +241,7 @@ public final class Main {
 
             // 1. JCEF must be initialised before any Swing/GTK call on Linux
             CefAppBuilder builder = new CefAppBuilder();
+            builder.setMirrors(java.util.List.of()); // Only extract the bundled native JAR.
             builder.setInstallDir(new File(System.getProperty("user.home"), ".chasse-studio/jcef-bundle"));
             builder.setProgressHandler(new ConsoleProgressHandler());
             builder.getCefSettings().windowless_rendering_enabled = config.osr();
@@ -278,12 +279,10 @@ public final class Main {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
             catch (Exception ignored) {}
 
-            // 3. first-run URL prompt (only if user has cleared the URL via user config)
-            if (config.appUrl().isBlank()) {
-                String url = promptForAppUrl(startupDialogs(config), null);
-                if (url == null) { System.out.println("No app URL given — exiting."); System.exit(0); return; }
-                config.saveUserAppUrl(url);
-            }
+            // A fixed loopback origin keeps preferences stable between launches.
+            StudioServer studio = new StudioServer(47823);
+            Runtime.getRuntime().addShutdownHook(new Thread(studio::close, "studio-stop"));
+            config.bindStudio(studio);
 
             // collect the parallel startup work (all of it is long done by now)
             SyncRooms rooms = roomsFuture.get();
@@ -328,7 +327,7 @@ public final class Main {
             final AtomicReference<TitleBar> titleBarRef = new AtomicReference<>();
             client.addDisplayHandler(new CefDisplayHandlerAdapter() {
                 @Override public void onAddressChange(CefBrowser b, CefFrame f, String url) {
-                    bridge.setCurrentUrl(url);
+                    if (f.isMain()) bridge.setCurrentUrl(url);
                 }
                 @Override public void onTitleChange(CefBrowser b, String title) {
                     // the page's document title is the window title (centre of the bar)
@@ -396,15 +395,11 @@ public final class Main {
                 final JFrame fr = frame;
                 final AtomicReference<TitleBar> self = titleBarRef;
                 TitleBar titleBar = new TitleBar(frame, initialTheme, startupAssets.badgeLogo, new TitleBar.Actions(
-                        () -> {
-                            String url = promptForAppUrl(dialogs, config.appUrl());
-                            if (url != null) { config.saveUserAppUrl(url); browser.loadURL(url); }
-                        },
                         browser::reload,
                         () -> shutdown(shutdownStarted, servers, browser, cefApp),
                         () -> toggleFullscreen(fr, self.get()),
                         () -> dialogs.info(APP_NAME + " Desktop " + APP_VERSION,
-                                "Web app: " + (config.appUrl().isBlank() ? "(not configured)" : config.appUrl()) + "\n"
+                                "Editor: Bundled offline studio\n"
                                         + "Sync server port: " + config.port() + "\n\n"
                                         + "The phone remote starts from the QR panel inside the app.",
                                 startupAssets.badgeLogo),
@@ -705,28 +700,6 @@ public final class Main {
 
     private static List<Image> loadIconImages() {
         return decodeStartupAssets().windowIcons;
-    }
-
-    private static String promptForAppUrl(Dialogs dialogs, String current) {
-        String message = "The hosted Chassé Studio web app this window loads, e.g. https://your-site.vercel.app";
-        String value = current == null || current.isBlank() ? "https://your-site.vercel.app" : current;
-        while (true) {
-            String url = dialogs.prompt(current == null ? APP_NAME + " — first run" : "Change app URL",
-                    message, value, current == null ? "Continue" : "Load", "Cancel");
-            if (url == null) return null;
-            url = url.trim();
-            if (isValidHttpUrl(url)) return url;
-            value = url;
-            message = "Please enter a full http(s) URL, including https://";
-        }
-    }
-
-    private static boolean isValidHttpUrl(String url) {
-        try {
-            URI uri = URI.create(url);
-            String s = uri.getScheme();
-            return ("http".equals(s) || "https".equals(s)) && uri.getHost() != null;
-        } catch (Exception e) { return false; }
     }
 
     private static void shutdown(AtomicBoolean guard, ServerManager servers,

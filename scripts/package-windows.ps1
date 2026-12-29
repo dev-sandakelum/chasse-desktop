@@ -2,13 +2,22 @@
 #
 # Requirements:
 #   - JDK 17 (provides jpackage)
-#   - Apache Maven 3.6+
+#   - Apache Maven 3.6+ and Node.js 22 with npm
 #   Either both on PATH, or installed in the default locations below.
 #
 # Usage:  powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 # Result: target\installer\ChasseStudio\  (app-image folder)
 
+param([string]$Destination = "target\installer")
 $ErrorActionPreference = "Stop"
+Set-Location -LiteralPath (Join-Path $PSScriptRoot "..")
+if (Test-Path -LiteralPath (Join-Path $Destination "ChasseStudio")) {
+    $Destination = Join-Path $Destination (Get-Date -Format "yyyyMMdd-HHmmss")
+}
+$build = Join-Path (Get-Location).Path ("target\windows-" + [guid]::NewGuid().ToString("N"))
+if (-not $env:JAVA_HOME -and (Test-Path "C:\Program Files\Java\jdk-17")) {
+    $env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
+}
 
 # ── Locate mvn ──────────────────────────────────────────────────────────────
 $MVN = Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
@@ -36,12 +45,8 @@ if (-not $JPACKAGE) {
 Write-Host "Using jpackage: $JPACKAGE" -ForegroundColor DarkGray
 
 # ── Resolve version from pom.xml ─────────────────────────────────────────────
-$VERSION = (& $MVN -q -DforceStdout help:evaluate "-Dexpression=project.version" 2>$null).Trim()
-if (-not $VERSION -or $VERSION -like "*ERROR*") {
-    # Fallback: parse pom.xml directly
-    [xml]$pom = Get-Content pom.xml -Raw
-    $VERSION = $pom.project.version
-}
+[xml]$pom = Get-Content pom.xml -Raw
+$VERSION = $pom.project.version
 if (-not $VERSION) {
     Write-Error "Could not determine project version from pom.xml."
     exit 1
@@ -50,27 +55,24 @@ Write-Host "Version: $VERSION" -ForegroundColor Cyan
 
 # ── Maven build ───────────────────────────────────────────────────────────────
 Write-Host "Building (bundles Windows JCEF natives)..." -ForegroundColor Cyan
-& $MVN -DskipTests package -Pwindows
+& $MVN -B "-Ddesktop.build.dir=$build" package -Pwindows
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Maven build failed."
     exit 1
 }
 
 # ── jpackage ──────────────────────────────────────────────────────────────────
-# jpackage refuses to overwrite an existing app-image folder — remove it first.
-if (Test-Path target\installer\ChasseStudio) {
-    Remove-Item -Recurse -Force target\installer\ChasseStudio
-}
-New-Item -ItemType Directory -Force -Path target\installer | Out-Null
+# Isolate each build so stale application JARs and editor assets cannot ship.
+New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
 Write-Host "Running jpackage..." -ForegroundColor Cyan
 & $JPACKAGE `
   --name            ChasseStudio `
-  --input           target\package `
+  --input           "$build\package" `
   --main-jar        "chasse-studio-desktop-$VERSION.jar" `
   --main-class      com.chasse.desktop.Main `
   --type            app-image `
-  --dest            target\installer `
+  --dest            $Destination `
   --app-version     $VERSION `
   --vendor          "Chasse Studio" `
   --description     "Chasse Studio desktop app with phone remote" `
@@ -86,4 +88,4 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "Done: target\installer\ChasseStudio\" -ForegroundColor Green
+Write-Host "Done: $Destination\ChasseStudio\" -ForegroundColor Green

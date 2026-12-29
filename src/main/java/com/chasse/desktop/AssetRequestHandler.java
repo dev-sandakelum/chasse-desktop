@@ -377,8 +377,7 @@ public final class AssetRequestHandler extends CefRequestHandlerAdapter {
     private static boolean trustedOrigin(URI u, AppConfig config) {
         if (u == null || u.getHost() == null) return false;
         URI app = uri(config.appUrl());
-        if (app != null && sameOrigin(app, u)) return true;
-        return ("localhost".equalsIgnoreCase(u.getHost()) || "127.0.0.1".equals(u.getHost())) && u.getPort() == 3000;
+        return app != null && sameOrigin(app, u);
     }
     private static boolean sameOrigin(URI a, URI b) {
         return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost()) && port(a) == port(b);

@@ -139,13 +139,24 @@ class FsServiceTest {
         assertThrows(FsService.FsException.class, () -> FsService.checkRelPath("a/".repeat(120) + "x")); // > 240 chars
     }
 
+    private static void createTestLink(Path link, Path target) throws Exception {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (java.nio.file.FileSystemException error) {
+            org.junit.jupiter.api.Assumptions.assumeFalse(
+                    java.io.File.separatorChar == '\\' && String.valueOf(error.getReason()).contains("privilege"),
+                    "Creating symlinks requires Windows Developer Mode or the symlink privilege");
+            throw error;
+        }
+    }
+
     @Test
     void writeThroughSymlinkIsRefused() throws Exception {
         JsonObject created = fs.createDeck("symlinked", deckFiles("T"));
         assertTrue(created.get("ok").getAsBoolean());
         Path deckDir = tempDir.resolve("decks/symlinked");
         Path outsideTarget = Files.createDirectories(tempDir.resolve("outside-target"));
-        Files.createSymbolicLink(deckDir.resolve("evil.txt"), outsideTarget);
+        createTestLink(deckDir.resolve("evil.txt"), outsideTarget);
         FsService.FsException e = assertThrows(FsService.FsException.class,
                 () -> fs.writeText("symlinked", "evil.txt", "nope"));
         assertEquals("BAD_REQUEST", code(e));
@@ -158,7 +169,7 @@ class FsServiceTest {
         fs.createDeck("linkparent", deckFiles("T"));
         Path deckDir = tempDir.resolve("decks/linkparent");
         Path outsideTarget = Files.createDirectories(tempDir.resolve("outside-target"));
-        Files.createSymbolicLink(deckDir.resolve("assets"), outsideTarget);
+        createTestLink(deckDir.resolve("assets"), outsideTarget);
         FsService.FsException e = assertThrows(FsService.FsException.class,
                 () -> fs.writeText("linkparent", "assets/new.png", "x"));
         assertEquals("BAD_REQUEST", code(e));

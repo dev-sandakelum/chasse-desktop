@@ -47,7 +47,7 @@ import javax.swing.SwingUtilities;
  */
 public final class DesktopBridge {
 
-    public static final String VERSION = "1.8.0";
+    public static final String VERSION = "1.9.0";
 
     private final AppConfig config;
     private final ServerManager servers;
@@ -165,6 +165,10 @@ public final class DesktopBridge {
         public boolean onQuery(CefBrowser b, CefFrame frame, long queryId, String request,
                                boolean persistent, CefQueryCallback callback) {
             try {
+                if (frame == null || !frame.isMain() || !originOf(config.appUrl()).equals(originOf(frame.getURL()))) {
+                    respondError(callback, JsonNull.INSTANCE, "Local editor only");
+                    return true;
+                }
                 handleQuery(request, callback);
             } catch (Exception e) {
                 respondError(callback, JsonNull.INSTANCE, "internal error");
